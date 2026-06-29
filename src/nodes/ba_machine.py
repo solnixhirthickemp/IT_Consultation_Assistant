@@ -230,8 +230,9 @@ EXACT JSON structure required:
   "estimated_complexity": "small or medium or large or xlarge"
 }}
 
-Generate minimum 5 functional_requirements and minimum 3 data_entities.
+Generate EXACTLY 3 functional_requirements and EXACTLY 2 data_entities — no more.
 Each functional_requirement MUST have at least 2 acceptance_criteria.
+Keep all string fields concise (one sentence each) so the JSON stays compact.
 
 Brief + Context:
 {context}

@@ -240,6 +240,7 @@ EXACT JSON structure required:
 
 Generate tasks for ALL {fr_count} functional requirements.
 Remember: this is a full-stack application — include BOTH backend API tasks AND frontend UI tasks.
+Keep descriptions to one short sentence each so the JSON stays compact and complete.
 """
     return nim.complete(
         node_name="pm_agent",

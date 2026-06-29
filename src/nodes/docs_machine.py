@@ -19,6 +19,7 @@ from src.nim.client import nim
 from src.utils.agent_loader import load_agent_prompt
 from src.utils.brain import inject_brain
 from src.config.manifest import get_domain_profile
+from src.config.settings import settings
 
 logger = logging.getLogger(__name__)
 
@@ -174,6 +175,30 @@ No JSON wrapper. No preamble. Start directly with the document heading.
         return f"## {doc_name}\n\n*Generation failed: {e}*"
 
 
+def _build_api_reference_from_state(state: PipelineState) -> str:
+    """Build a markdown API reference directly from PM output — no LLM call."""
+    if not state.tasks:
+        return "# API Reference\n\nAPI contract not available."
+    c = state.tasks.api_contract
+    auth = c.auth_strategy
+    lines = [
+        "# API Reference",
+        "",
+        f"**Base URL:** `{c.base_url}`  ",
+        f"**Auth:** {auth.get('type', 'JWT')} "
+        f"(token expiry: {auth.get('token_expiry', '15m')})",
+        "",
+        "| Method | Path | Description | Auth |",
+        "|--------|------|-------------|------|",
+    ]
+    for ep in c.endpoints:
+        needs_auth = "required" if ep.auth.get("required") else "public"
+        lines.append(
+            f"| {ep.method} | `{ep.path}` | {ep.description} | {needs_auth} |"
+        )
+    return "\n".join(lines)
+
+
 def docs_machine_node(state: PipelineState) -> dict:
     """
     Pure worker function — returns state update dict.
@@ -230,17 +255,6 @@ def docs_machine_node(state: PipelineState) -> dict:
             context, system_prompt,
         )
 
-        logger.info("Generating Technical Architecture...")
-        technical_architecture = _generate_doc(
-            "Technical Architecture",
-            (
-                "Describe system components, data flow, integrations, scalability approach, "
-                "and security controls. Use ONLY the confirmed tech stack listed in your "
-                "system prompt — do not reference any other frameworks."
-            ),
-            context, system_prompt,
-        )
-
         logger.info("Generating Effort Estimation Table...")
         effort_estimation_table = _generate_doc(
             "Effort Estimation Table",
@@ -261,39 +275,75 @@ def docs_machine_node(state: PipelineState) -> dict:
             context, system_prompt,
         )
 
-        logger.info("Generating Technology Recommendation...")
-        technology_recommendation = _generate_doc(
-            "Technology Recommendation",
-            (
-                "Recommend the technology stack with specific versions from the CONFIRMED TECH STACK "
-                "in your system prompt. Justify each choice tied to project requirements. "
-                "Include alternatives considered and rejected. "
-                "Note licensing, skill requirements, and long-term maintainability."
-            ),
-            context, system_prompt,
-        )
+        if settings.fast_demo_mode:
+            # Demo mode: skip the 4 heavy LLM docs and build them from already-
+            # computed state. Saves ~4-5 minutes on the throttled free tier.
+            logger.info("FAST_DEMO_MODE on — building 4 remaining docs from state (no LLM)")
+            tech_stack = _resolve_tech_stack(state)
+            technical_architecture = (
+                f"# Technical Architecture\n\n"
+                f"## Confirmed Tech Stack\n\n{tech_stack}\n\n"
+                f"## Overview\n\nThe system follows a standard 3-tier architecture "
+                f"(client → API → database) using the confirmed stack above. "
+                f"See the Statement of Work and Estimation for scope and effort detail."
+            )
+            technology_recommendation = (
+                f"# Technology Recommendation\n\n{tech_stack}\n\n"
+                f"These choices are driven directly by the confirmed requirements and "
+                f"the PM execution plan. Versions are pinned in the package requirements."
+            )
+            api_reference = _build_api_reference_from_state(state)
+            readme = (
+                f"# {title}\n\n## Tech Stack\n\n{tech_stack}\n\n"
+                f"## Setup\n\n1. `pip install -r requirements.txt`\n"
+                f"2. Configure environment variables\n3. Run the API server\n\n"
+                f"See the Statement of Work for full scope and deliverables."
+            )
+        else:
+            logger.info("Generating Technical Architecture...")
+            technical_architecture = _generate_doc(
+                "Technical Architecture",
+                (
+                    "Describe system components, data flow, integrations, scalability approach, "
+                    "and security controls. Use ONLY the confirmed tech stack listed in your "
+                    "system prompt — do not reference any other frameworks."
+                ),
+                context, system_prompt,
+            )
 
-        logger.info("Generating API Reference...")
-        api_reference = _generate_doc(
-            "API Reference",
-            (
-                "Create a developer-facing API reference. "
-                "For each endpoint: method, path, description, auth, request body, responses, errors. "
-                "Use markdown code blocks for schemas."
-            ),
-            api_ref_context, system_prompt,
-        )
+            logger.info("Generating Technology Recommendation...")
+            technology_recommendation = _generate_doc(
+                "Technology Recommendation",
+                (
+                    "Recommend the technology stack with specific versions from the CONFIRMED TECH STACK "
+                    "in your system prompt. Justify each choice tied to project requirements. "
+                    "Include alternatives considered and rejected. "
+                    "Note licensing, skill requirements, and long-term maintainability."
+                ),
+                context, system_prompt,
+            )
 
-        logger.info("Generating README...")
-        readme = _generate_doc(
-            "README",
-            (
-                f"Write a project README for {title}. "
-                "Include: project overview, tech stack (from CONFIRMED TECH STACK in system prompt), "
-                "local setup steps, environment variables, folder structure, and how to run locally."
-            ),
-            context, system_prompt,
-        )
+            logger.info("Generating API Reference...")
+            api_reference = _generate_doc(
+                "API Reference",
+                (
+                    "Create a developer-facing API reference. "
+                    "For each endpoint: method, path, description, auth, request body, responses, errors. "
+                    "Use markdown code blocks for schemas."
+                ),
+                api_ref_context, system_prompt,
+            )
+
+            logger.info("Generating README...")
+            readme = _generate_doc(
+                "README",
+                (
+                    f"Write a project README for {title}. "
+                    "Include: project overview, tech stack (from CONFIRMED TECH STACK in system prompt), "
+                    "local setup steps, environment variables, folder structure, and how to run locally."
+                ),
+                context, system_prompt,
+            )
 
         docs = DocsOutput(
             executive_summary=executive_summary,

@@ -26,8 +26,13 @@ class Settings(BaseSettings):
     pm_quality_threshold: int = Field(default=80)
 
     # Timeouts and retries
-    nim_request_timeout_seconds: int = Field(default=240)
-    nim_max_retries: int = Field(default=2)
+    nim_request_timeout_seconds: int = Field(default=300)
+    nim_max_retries: int = Field(default=1)
+
+    # Demo mode — generates only the 4 essential docs via LLM; the rest are
+    # filled from already-computed state. Cuts docs runtime roughly in half
+    # on the throttled free tier. Set FAST_DEMO_MODE=false for full output.
+    fast_demo_mode: bool = Field(default=True)
 
     # Application
     app_host: str = Field(default="0.0.0.0")

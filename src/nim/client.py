@@ -39,15 +39,20 @@ class NIMClient:
             {"role": "user", "content": user_prompt},
         ]
 
-        # Artifact and docs nodes need more tokens for large structured output.
-        # ba_artifact is the most token-hungry: ≥5 FRs each with nested AC, permissions, etc.
-        large_output_nodes = {"pm_agent", "code_backend", "code_frontend", "docs_agent"}
+        # Token caps tuned for the throttled free tier (~7-10 tok/s). Smaller caps
+        # mean each call finishes well inside the request timeout. Quality is
+        # slightly reduced but the pipeline completes reliably for a live demo.
+        # Structured-JSON nodes (ba_artifact, pm_agent) must have enough headroom
+        # to CLOSE their JSON or parsing fails. The prompts are trimmed to keep the
+        # actual output well under these caps so generation also finishes in time.
         if node_name == "ba_artifact":
-            max_tokens = 12000
-        elif node_name in large_output_nodes:
-            max_tokens = 8192
-        else:
             max_tokens = 4096
+        elif node_name == "pm_agent":
+            max_tokens = 4096
+        elif node_name in {"code_backend", "code_frontend", "docs_agent"}:
+            max_tokens = 1800
+        else:
+            max_tokens = 1200
 
         kwargs: dict[str, Any] = {
             "model": model,
